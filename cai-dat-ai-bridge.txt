@@ -1,0 +1,68 @@
+# CÀI AI BRIDGE (/bridge và /bridge-panel) TRÊN MÁY WINDOWS MỚI
+# Mở PowerShell, copy từng BƯỚC một, chạy xong bước này mới sang bước sau.
+# Nếu winget hỏi đồng ý điều khoản thì đọc rồi gõ Y. Phần mềm nào máy đã có thì bỏ qua.
+
+
+# ===== BƯỚC 1: Cài phần mềm (chạy từng dòng) =====
+
+winget install --id Git.Git -e -s winget
+
+winget install --id OpenJS.NodeJS.LTS -e -s winget
+
+winget install --id Anthropic.ClaudeCode -e -s winget
+
+winget install --id Anthropic.Claude -e -s winget
+
+# Codex CLI (bên review). Không cần cài app ChatGPT.
+winget install --id OpenAI.Codex -e -s winget
+
+
+# ===== BƯỚC 2: ĐÓNG PowerShell, MỞ LẠI, rồi đăng nhập =====
+# - Mở app Claude: đăng nhập tài khoản dùng được tab Code.
+# - Codex: chạy lệnh dưới, trình duyệt mở ra thì đăng nhập tài khoản ChatGPT (gói free cũng được).
+
+codex login
+
+
+# ===== BƯỚC 3: Kiểm tra =====
+
+git --version
+
+# Phải từ v22 trở lên
+node --version
+
+# Phải từ 2.1.308 trở lên
+claude --version
+
+# Phải hiện đường dẫn có đuôi codex.exe
+where.exe codex
+
+# Phải hiện "Logged in using ChatGPT"
+codex login status
+
+# Phải KHÔNG hiện gì. Nếu hiện tên biến nào thì xoá biến đó, không thì /bridge sẽ dừng ngay.
+Get-ChildItem Env: | Where-Object Name -in 'ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN','OPENAI_API_KEY','CODEX_API_KEY' | Select-Object Name
+
+
+# ===== BƯỚC 4: Cài plugin =====
+
+claude plugin install ai-bridge-panel --marketplace Binhpham151412/ai-bridge
+
+# Phải thấy cả ai-bridge và ai-bridge-panel, trạng thái enabled
+claude plugin list
+
+
+# ===== BƯỚC 5: Dùng =====
+# Tắt hẳn app Claude, mở lại, vào tab Code, tạo session mới rồi gõ trong khung chat:
+#   /bridge <việc cần làm>     bắt đầu (gợi ý có thể hiện tên ai-bridge:bridge)
+#   /bridge stop               dừng
+#   /bridge-panel              mở pane
+
+
+# ===== SAU NÀY MUỐN CẬP NHẬT PLUGIN =====
+
+claude plugin marketplace update ai-bridge
+
+claude plugin update ai-bridge@ai-bridge
+
+claude plugin update ai-bridge-panel@ai-bridge
