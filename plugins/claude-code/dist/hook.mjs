@@ -132,9 +132,14 @@ var CodexCliAdapter = class {
     this.executable = options.executable;
     this.commandArgsPrefix = options.commandArgsPrefix ?? [];
   }
+  /** Runs a local codex command that asks nothing of a model (`exec --help`, `features list`, `debug prompt-input`). */
+  async probe(args, options) {
+    const proc = await runProcess({ command: this.executable, args: [...this.commandArgsPrefix, ...args], cwd: options.cwd, env: options.env, timeoutMs: options.timeoutMs });
+    return { ok: proc.exitCode === 0 && !proc.timedOut, stdout: proc.stdout, stderr: proc.stderr };
+  }
   async run(options) {
     const policy = options.permissionPolicy ?? "ask";
-    const args = options.threadId === null ? [...this.commandArgsPrefix, "exec", "--json", ...codexPermissionArgs(policy, false), "--skip-git-repo-check", "-o", options.outputPath, "-"] : [
+    const args = options.threadId === null ? [...this.commandArgsPrefix, "exec", "--json", ...codexPermissionArgs(policy, false), ...options.extraArgs ?? [], "--skip-git-repo-check", "-o", options.outputPath, "-"] : [
       ...this.commandArgsPrefix,
       "exec",
       "resume",
@@ -211,7 +216,7 @@ var DEFAULT_EXECUTOR_PROVIDER = "claude-code";
 // src/core/permissions/permission-policy.ts
 var DEFAULT_PERMISSION_POLICY = "bypass";
 function defaultProviderPermissions() {
-  return { claude: DEFAULT_PERMISSION_POLICY, codex: DEFAULT_PERMISSION_POLICY, opencode: DEFAULT_PERMISSION_POLICY };
+  return { claude: DEFAULT_PERMISSION_POLICY, codex: DEFAULT_PERMISSION_POLICY, opencode: DEFAULT_PERMISSION_POLICY, antigravity: DEFAULT_PERMISSION_POLICY };
 }
 
 // src/core/config/config.ts
@@ -258,18 +263,42 @@ async function realWhere(name) {
   const { stdout } = await execFileAsync(cmd, args, { timeout: 1e4, windowsHide: true });
   return stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
 }
-async function realFallback(name, env) {
-  if (name !== "codex" || !env.LOCALAPPDATA) return [];
-  const base = path.join(env.LOCALAPPDATA, "OpenAI", "Codex", "bin");
-  const dirs = await readdir(base).catch(() => []);
+var STORE_PACKAGES_KEY = "HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
+function parseCodexAppFolders(regOutput) {
+  return [...regOutput.matchAll(/^\s+PackageRootFolder\s+REG_SZ\s+(.*\\OpenAI\.Codex_[^\\\r\n]+?)\s*$/gm)].map((m) => m[1]);
+}
+async function realCodexAppFolders() {
+  const { stdout } = await execFileAsync("reg", ["query", STORE_PACKAGES_KEY, "/s", "/v", "PackageRootFolder"], { timeout: 1e4, windowsHide: true });
+  return parseCodexAppFolders(stdout);
+}
+async function findCodexOfChatGptApp(localAppData, appFolders) {
+  const base = path.join(localAppData, "OpenAI", "Codex", "bin");
+  const copies = (await readdir(base).catch(() => [])).map((d) => path.join(base, d, "codex.exe"));
+  const packaged = (await appFolders().catch(() => [])).map((d) => path.join(d, "app", "resources", "codex.exe"));
   const found = await Promise.all(
-    dirs.map(async (d) => {
-      const p = path.join(base, d, "codex.exe");
+    [...packaged, ...copies].map(async (p) => {
       const s = await stat(p).catch(() => null);
       return s?.isFile() ? { p, t: s.mtimeMs } : null;
     })
   );
   return found.filter((x) => x !== null).sort((a, b) => b.t - a.t).map((x) => x.p);
+}
+async function realFallback(name, env) {
+  if (name !== "codex" || !env.LOCALAPPDATA) return [];
+  return findCodexOfChatGptApp(env.LOCALAPPDATA, realCodexAppFolders);
+}
+async function packagesIn(modules) {
+  const list = (dir) => readdir(dir).catch(() => []);
+  const found = [];
+  for (const entry of await list(modules)) {
+    if (entry.startsWith("@")) found.push(...(await list(path.join(modules, entry))).map((p) => path.join(modules, entry, p)));
+    else found.push(path.join(modules, entry));
+  }
+  return found;
+}
+async function exePathsIn(pkg, name) {
+  const targets = await readdir(path.join(pkg, "vendor")).catch(() => []);
+  return [path.join(pkg, "bin", `${name}.exe`), ...targets.map((t) => path.join(pkg, "vendor", t, "bin", `${name}.exe`))];
 }
 async function findNativeExecutableNextToNpmShim(name, hits) {
   const exists = (p) => stat(p).then((s) => s.isFile(), () => false);
@@ -277,10 +306,9 @@ async function findNativeExecutableNextToNpmShim(name, hits) {
   for (const dir of dirs) {
     const modules = path.join(dir, "node_modules");
     const candidates = [];
-    for (const pkg of await readdir(modules).catch(() => [])) {
-      candidates.push(path.join(modules, pkg, "bin", `${name}.exe`));
-      const nested = path.join(modules, pkg, "node_modules");
-      for (const sub of await readdir(nested).catch(() => [])) candidates.push(path.join(nested, sub, "bin", `${name}.exe`));
+    for (const pkg of await packagesIn(modules)) {
+      candidates.push(...await exePathsIn(pkg, name));
+      for (const sub of await packagesIn(path.join(pkg, "node_modules"))) candidates.push(...await exePathsIn(sub, name));
     }
     candidates.sort((a, b) => Number(/baseline/i.test(a)) - Number(/baseline/i.test(b)));
     for (const c of candidates) if (await exists(c)) return c;
@@ -810,7 +838,7 @@ async function handleStop(input, deps) {
   const reply = await readReply(input, deps.transcriptRetryMs ?? 500);
   if (reply === null) return fail("no final message from Claude to review");
   const codex = await deps.locateCodex();
-  if (codex === null) return fail("Codex CLI not found (PATH or %LOCALAPPDATA%\\OpenAI\\Codex\\bin)");
+  if (codex === null) return fail("Codex CLI not found (PATH or the ChatGPT desktop app). Install it with `npm install -g @openai/codex`, then run `codex login`");
   const round = state.round + 1;
   const nnn = String(round).padStart(3, "0");
   const dir = loopDir(deps.stateRoot, state);

@@ -38,6 +38,13 @@ test('falls back to the baseline build, and to a bin/ directly inside the packag
     }),
   ));
 
+test('finds the exe of a scoped package that keeps it under vendor/<target>/bin (npm install -g @openai/codex)', () => {
+  const exe = path.join('node_modules', '@openai', 'codex', 'node_modules', '@openai', 'codex-win32-x64', 'vendor', 'x86_64-pc-windows-msvc', 'bin', 'codex.exe');
+  return npmDir([path.join('node_modules', '@openai', 'codex', 'bin', 'codex.js'), exe], async (dir) => {
+    assert.equal(await findNativeExecutableNextToNpmShim('codex', [path.join(dir, 'codex'), path.join(dir, 'codex.cmd')]), path.join(dir, exe));
+  });
+});
+
 test('null when the package ships no exe for that name (a shim-only install), or the folder does not exist', () =>
   npmDir([path.join(PKG, 'opencode-windows-x64', 'bin', 'something-else.exe')], async (dir) => {
     assert.equal(await findNativeExecutableNextToNpmShim('opencode', [path.join(dir, 'opencode.cmd')]), null);
