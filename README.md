@@ -41,10 +41,9 @@ never changes billing, never calls a paid API directly. See
 - Windows, Node.js ≥ 22.18
 - [Claude Code CLI](https://code.claude.com) installed and on `PATH`, signed in to a
   **Claude subscription** (not API key): `claude auth login --claudeai`
-- [Codex CLI](https://developers.openai.com/codex) — either on `PATH`, or installed as
-  part of the ChatGPT Windows app (AI Bridge finds it under
-  `%LOCALAPPDATA%\OpenAI\Codex\bin\*\codex.exe` automatically), signed in with
-  **ChatGPT** (not an API key): `codex login`
+- [Codex CLI](https://developers.openai.com/codex) on `PATH` (`winget install OpenAI.Codex`),
+  signed in with **ChatGPT** (not an API key): `codex login`. The copy that older versions of the
+  ChatGPT Windows app left under `%LOCALAPPDATA%\OpenAI\Codex\bin` is found too
 - `git` on `PATH` (optional but recommended — enables the uncommitted-changes warning)
 
 ## Installation
@@ -291,7 +290,7 @@ What the install cannot bring, and you need first:
 | | |
 |---|---|
 | Node.js 22 or newer | the hook runs with `node` |
-| Codex CLI, signed in with a ChatGPT account | the reviewer. The ChatGPT/Codex desktop app installs it; or `npm install -g @openai/codex`, then `codex login`. The free plan works: Codex then reads Claude's report alone, to spare the quota |
+| Codex CLI, signed in with a ChatGPT account | the reviewer. Any one of: `winget install OpenAI.Codex` or `npm install -g @openai/codex`, then `codex login`; or the ChatGPT desktop app (Microsoft Store), signed in. The free plan works: Codex then reads Claude's report alone, to spare the quota |
 | Claude Code 2.1.308 or newer | for the pane (`/bridge` alone works on older versions) |
 | No `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY` in the environment | with any of them set, the loop stops at once, so nothing is billed to an API key |
 

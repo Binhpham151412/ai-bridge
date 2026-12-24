@@ -240,7 +240,7 @@ export async function handleStop(input: StopInput, deps: StopDeps): Promise<Hook
   if (reply === null) return fail('no final message from Claude to review');
 
   const codex = await deps.locateCodex();
-  if (codex === null) return fail('Codex CLI not found (PATH or %LOCALAPPDATA%\\OpenAI\\Codex\\bin)');
+  if (codex === null) return fail('Codex CLI not found (PATH or the ChatGPT desktop app). Install it with `npm install -g @openai/codex`, then run `codex login`');
 
   const round = state.round + 1;
   const nnn = String(round).padStart(3, '0');

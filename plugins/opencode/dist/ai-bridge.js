@@ -394,18 +394,42 @@ async function realWhere(name) {
   const { stdout } = await execFileAsync(cmd, args, { timeout: 1e4, windowsHide: true });
   return stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
 }
-async function realFallback(name, env) {
-  if (name !== "codex" || !env.LOCALAPPDATA) return [];
-  const base = path2.join(env.LOCALAPPDATA, "OpenAI", "Codex", "bin");
-  const dirs = await readdir2(base).catch(() => []);
+var STORE_PACKAGES_KEY = "HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
+function parseCodexAppFolders(regOutput) {
+  return [...regOutput.matchAll(/^\s+PackageRootFolder\s+REG_SZ\s+(.*\\OpenAI\.Codex_[^\\\r\n]+?)\s*$/gm)].map((m) => m[1]);
+}
+async function realCodexAppFolders() {
+  const { stdout } = await execFileAsync("reg", ["query", STORE_PACKAGES_KEY, "/s", "/v", "PackageRootFolder"], { timeout: 1e4, windowsHide: true });
+  return parseCodexAppFolders(stdout);
+}
+async function findCodexOfChatGptApp(localAppData, appFolders) {
+  const base = path2.join(localAppData, "OpenAI", "Codex", "bin");
+  const copies = (await readdir2(base).catch(() => [])).map((d) => path2.join(base, d, "codex.exe"));
+  const packaged = (await appFolders().catch(() => [])).map((d) => path2.join(d, "app", "resources", "codex.exe"));
   const found = await Promise.all(
-    dirs.map(async (d) => {
-      const p = path2.join(base, d, "codex.exe");
+    [...packaged, ...copies].map(async (p) => {
       const s = await stat(p).catch(() => null);
       return s?.isFile() ? { p, t: s.mtimeMs } : null;
     })
   );
   return found.filter((x) => x !== null).sort((a, b) => b.t - a.t).map((x) => x.p);
+}
+async function realFallback(name, env) {
+  if (name !== "codex" || !env.LOCALAPPDATA) return [];
+  return findCodexOfChatGptApp(env.LOCALAPPDATA, realCodexAppFolders);
+}
+async function packagesIn(modules) {
+  const list = (dir) => readdir2(dir).catch(() => []);
+  const found = [];
+  for (const entry of await list(modules)) {
+    if (entry.startsWith("@")) found.push(...(await list(path2.join(modules, entry))).map((p) => path2.join(modules, entry, p)));
+    else found.push(path2.join(modules, entry));
+  }
+  return found;
+}
+async function exePathsIn(pkg, name) {
+  const targets = await readdir2(path2.join(pkg, "vendor")).catch(() => []);
+  return [path2.join(pkg, "bin", `${name}.exe`), ...targets.map((t) => path2.join(pkg, "vendor", t, "bin", `${name}.exe`))];
 }
 async function findNativeExecutableNextToNpmShim(name, hits) {
   const exists = (p) => stat(p).then((s) => s.isFile(), () => false);
@@ -413,10 +437,9 @@ async function findNativeExecutableNextToNpmShim(name, hits) {
   for (const dir of dirs) {
     const modules = path2.join(dir, "node_modules");
     const candidates = [];
-    for (const pkg of await readdir2(modules).catch(() => [])) {
-      candidates.push(path2.join(modules, pkg, "bin", `${name}.exe`));
-      const nested = path2.join(modules, pkg, "node_modules");
-      for (const sub of await readdir2(nested).catch(() => [])) candidates.push(path2.join(nested, sub, "bin", `${name}.exe`));
+    for (const pkg of await packagesIn(modules)) {
+      candidates.push(...await exePathsIn(pkg, name));
+      for (const sub of await packagesIn(path2.join(pkg, "node_modules"))) candidates.push(...await exePathsIn(sub, name));
     }
     candidates.sort((a, b) => Number(/baseline/i.test(a)) - Number(/baseline/i.test(b)));
     for (const c of candidates) if (await exists(c)) return c;
@@ -902,7 +925,7 @@ async function handleStop(input, deps) {
   const reply = await readReply(input, deps.transcriptRetryMs ?? 500);
   if (reply === null) return fail("no final message from Claude to review");
   const codex = await deps.locateCodex();
-  if (codex === null) return fail("Codex CLI not found (PATH or %LOCALAPPDATA%\\OpenAI\\Codex\\bin)");
+  if (codex === null) return fail("Codex CLI not found (PATH or the ChatGPT desktop app). Install it with `npm install -g @openai/codex`, then run `codex login`");
   const round = state.round + 1;
   const nnn = String(round).padStart(3, "0");
   const dir = loopDir(deps.stateRoot, state);
